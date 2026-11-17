@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sensory AirBrush — Terapi Sensorik Interaktif</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Hidden video source for MediaPipe -->
+    <video id="webcam" autoplay playsinline muted></video>
+
+    <!-- Main full-screen sensory canvas -->
+    <canvas id="sensoryCanvas"></canvas>
+
+    <!-- Optional debug PIP camera + 21 hand landmarks -->
+    <canvas id="debugCanvas" class="hidden"></canvas>
+
+    <!-- Floating minimal control bar -->
+    <header class="hud-top">
+      <div class="brand">
+        <span class="dot" id="statusDot"></span>
+        <div>
+          <h1>Sensory AirBrush</h1>
+          <p id="statusText">Klik "Mulai Kamera" untuk memulai</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btnStart" class="btn primary">Mulai Kamera</button>
+        <button id="btnMode" class="btn" title="Ganti efek visual">Mode: Fluid Partikel</button>
+        <button id="btnAudio" class="btn" title="Aktif/nonaktifkan suara instrumen">Audio: ON</button>
+        <button id="btnDebug" class="btn" title="Tampilkan kamera & landmark AI">Debug AI: OFF</button>
+        <button id="btnClear" class="btn" title="Bersihkan kanvas">Bersihkan</button>
+      </div>
+    </header>
+
+    <!-- Telemetry pill for AI & Citra demo -->
+    <aside class="hud-bottom">
+      <div class="metric">
+        <span class="label">FPS</span>
+        <span class="value" id="fpsVal">0</span>
+      </div>
+      <div class="metric">
+        <span class="label">Gestur</span>
+        <span class="value" id="stateVal">NO HAND</span>
+      </div>
+      <div class="metric openness-wrap">
+        <span class="label">Openness</span>
+        <div class="bar-bg">
+          <div class="bar-fill" id="opennessBar"></div>
+        </div>
+        <span class="value" id="opennessVal">0.00</span>
+      </div>
+    </aside>
+
+    <!-- Brush color picker (visible in Drawing Mode) -->
+    <aside class="draw-toolbar hidden" id="drawToolbar" aria-label="Warna Kuas">
+      <span class="label">Warna Kuas</span>
+      <div class="color-swatches" id="colorSwatches"></div>
+    </aside>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
