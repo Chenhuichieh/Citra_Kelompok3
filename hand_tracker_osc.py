@@ -20,6 +20,9 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 from pythonosc.udp_client import SimpleUDPClient
 
+from filters.image_filters import FilterChain
+from filters.one_euro_filter import OneEuroFilter3D
+
 # OSC configuration (matches TouchDesigner OSC In CHOP default setup)
 OSC_IP = "127.0.0.1"
 OSC_PORT = 7000
@@ -50,6 +53,10 @@ HAND_CONNECTIONS: List[Tuple[int, int]] = [
 EMA_ALPHA_POS = 0.35
 EMA_ALPHA_OPENNESS = 0.25
 
+# One Euro Filter parameters (adaptive smoothing alternative for position)
+ONE_EURO_MIN_CUTOFF = 1.0
+ONE_EURO_BETA = 0.05
+
 # Scale-invariant ratio bounds for openness normalization (tip-to-wrist / palm_size)
 OPEN_RATIO_MIN = 1.05   # Closed fist threshold
 OPEN_RATIO_MAX = 1.85   # Wide open 5 fingers threshold
@@ -74,6 +81,17 @@ def apply_clahe_bgr(frame_bgr: np.ndarray) -> np.ndarray:
 
 def ema(prev: float, curr: float, alpha: float) -> float:
     return alpha * curr + (1.0 - alpha) * prev
+
+
+def reset_position_filters(
+    smoothed_fingers: Dict[str, FingerState],
+    euro_filters: Dict[str, OneEuroFilter3D],
+) -> None:
+    """Reset EMA dan One Euro state agar tidak ada lompatan nilai."""
+    for name in FINGERTIP_INDICES:
+        smoothed_fingers[name] = FingerState()
+    for filt in euro_filters.values():
+        filt.reset()
 
 
 def compute_hand_openness(landmarks) -> float:
@@ -144,14 +162,23 @@ def main() -> None:
     )
 
     smoothed_fingers: Dict[str, FingerState] = {name: FingerState() for name in FINGERTIP_INDICES}
+    euro_filters: Dict[str, OneEuroFilter3D] = {
+        name: OneEuroFilter3D(min_cutoff=ONE_EURO_MIN_CUTOFF, beta=ONE_EURO_BETA)
+        for name in FINGERTIP_INDICES
+    }
     smoothed_openness = 0.5
     use_clahe = False
+    use_one_euro = False
+    chain = FilterChain()
     prev_time = time.perf_counter()
     start_ms = int(time.monotonic() * 1000)
     last_ts_ms = -1
 
     print(f"OSC streaming aktif -> {OSC_IP}:{OSC_PORT}")
-    print("Tekan 'c' untuk toggle CLAHE (low-light), 'q' atau 'ESC' untuk keluar.")
+    print(
+        "Tombol: 'c' CLAHE | 'o' EMA/One Euro | 'g' Gamma | 'b' Denoise | "
+        "'s' Sharpen | 'q'/'ESC' keluar."
+    )
 
     with vision.HandLandmarker.create_from_options(options) as landmarker:
         while True:
@@ -161,6 +188,7 @@ def main() -> None:
 
             # Mirror image so movement feels natural on screen
             frame = cv2.flip(frame, 1)
+            frame = chain.apply(frame)
             proc_frame = apply_clahe_bgr(frame) if use_clahe else frame
             rgb = cv2.cvtColor(proc_frame, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
@@ -169,6 +197,7 @@ def main() -> None:
             if ts_ms <= last_ts_ms:
                 ts_ms = last_ts_ms + 1
             last_ts_ms = ts_ms
+            t_sec = ts_ms / 1000.0
 
             results = landmarker.detect_for_video(mp_image, ts_ms)
 
@@ -195,9 +224,14 @@ def main() -> None:
                     target_z = float(lm.z)
 
                     st = smoothed_fingers[name]
-                    st.x = ema(st.x, target_x, EMA_ALPHA_POS)
-                    st.y = ema(st.y, target_y, EMA_ALPHA_POS)
-                    st.z = ema(st.z, target_z, EMA_ALPHA_POS)
+                    if use_one_euro:
+                        st.x, st.y, st.z = euro_filters[name](
+                            [target_x, target_y, target_z], t_sec
+                        )
+                    else:
+                        st.x = ema(st.x, target_x, EMA_ALPHA_POS)
+                        st.y = ema(st.y, target_y, EMA_ALPHA_POS)
+                        st.z = ema(st.z, target_z, EMA_ALPHA_POS)
 
                     client.send_message(f"/finger/{name}", [st.x, st.y, st.z])
 
@@ -214,6 +248,9 @@ def main() -> None:
                         1,
                         cv2.LINE_AA,
                     )
+            else:
+                for filt in euro_filters.values():
+                    filt.reset()
 
             client.send_message("/hand/detected", detected)
             client.send_message("/hand/openness", float(smoothed_openness))
@@ -224,13 +261,18 @@ def main() -> None:
             prev_time = now
 
             # HUD overlay
-            cv2.rectangle(frame, (12, 12), (430, 118), (20, 24, 30), -1)
+            smoothing_label = "One Euro" if use_one_euro else "EMA"
+            cv2.rectangle(frame, (12, 12), (520, 178), (20, 24, 30), -1)
             cv2.putText(frame, f"FPS: {fps:.1f} | CLAHE: {'ON' if use_clahe else 'OFF'}", (24, 38),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 220, 255), 1, cv2.LINE_AA)
             cv2.putText(frame, f"State: {state_label}", (24, 68),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (160, 240, 190), 1, cv2.LINE_AA)
             cv2.putText(frame, f"Openness: {smoothed_openness:.2f}", (24, 98),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 225, 170), 1, cv2.LINE_AA)
+            cv2.putText(frame, f"Smoothing: {smoothing_label}", (24, 128),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (180, 230, 255), 1, cv2.LINE_AA)
+            cv2.putText(frame, chain.status(), (24, 158),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (210, 210, 230), 1, cv2.LINE_AA)
 
             cv2.imshow("Sensory AirBrush - Hand Tracker (OSC)", frame)
             key = cv2.waitKey(1) & 0xFF
@@ -238,6 +280,11 @@ def main() -> None:
                 break
             if key == ord("c"):
                 use_clahe = not use_clahe
+            elif key == ord("o"):
+                use_one_euro = not use_one_euro
+                reset_position_filters(smoothed_fingers, euro_filters)
+            else:
+                chain.handle_key(key)
 
     cap.release()
     cv2.destroyAllWindows()

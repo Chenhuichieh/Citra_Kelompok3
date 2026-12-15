@@ -2,6 +2,7 @@ import {
   FilesetResolver,
   HandLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/vision_bundle.mjs";
+import { OneEuroFilter } from "./oneEuroFilter.js";
 
 // --- Constants & Calibration ---
 const FINGERTIPS = [
@@ -28,6 +29,8 @@ const OPEN_RATIO_MIN = 1.05;
 const OPEN_RATIO_MAX = 1.85;
 const EMA_ALPHA_POS = 0.35;
 const EMA_ALPHA_OPEN = 0.22;
+const ONE_EURO_MIN_CUTOFF = 1.0;
+const ONE_EURO_BETA = 0.05;
 
 const DRAW_COLORS = [
   { name: "Aqua", rgb: "135, 215, 235" },
@@ -78,6 +81,7 @@ const fpsVal = document.getElementById("fpsVal");
 const stateVal = document.getElementById("stateVal");
 const opennessBar = document.getElementById("opennessBar");
 const opennessVal = document.getElementById("opennessVal");
+const smoothingVal = document.getElementById("smoothingVal");
 
 // --- App State ---
 let handLandmarker = null;
@@ -85,6 +89,7 @@ let isRunning = false;
 let visualMode = "fluid"; // "fluid" | "nature" | "draw"
 let audioEnabled = true;
 let debugVisible = false;
+let useOneEuro = false;
 let activeDrawColor = DRAW_COLORS[0].rgb;
 let prevDrawPoint = null;
 
@@ -97,6 +102,9 @@ const fingerState = FINGERTIPS.map((f) => ({
   z: 0,
   prevX: 0.5,
   prevY: 0.5,
+  euroX: new OneEuroFilter(ONE_EURO_MIN_CUTOFF, ONE_EURO_BETA),
+  euroY: new OneEuroFilter(ONE_EURO_MIN_CUTOFF, ONE_EURO_BETA),
+  euroZ: new OneEuroFilter(ONE_EURO_MIN_CUTOFF, ONE_EURO_BETA),
 }));
 
 const particles = [];
@@ -196,6 +204,45 @@ initColorSwatches();
 // --- Math & Hand Helpers ---
 function ema(prev, curr, alpha) {
   return alpha * curr + (1 - alpha) * prev;
+}
+
+function resetEuroFilters() {
+  fingerState.forEach((f) => {
+    f.euroX.reset();
+    f.euroY.reset();
+    f.euroZ.reset();
+  });
+}
+
+function resetAllPositionFilters() {
+  fingerState.forEach((f) => {
+    f.x = 0.5;
+    f.y = 0.5;
+    f.z = 0;
+    f.prevX = 0.5;
+    f.prevY = 0.5;
+    f.euroX.reset();
+    f.euroY.reset();
+    f.euroZ.reset();
+  });
+}
+
+function updateFingerPosition(f, lm, tSec) {
+  // Mirror X so movement matches user naturally
+  const targetX = 1.0 - lm.x;
+  const targetY = lm.y;
+
+  f.prevX = f.x;
+  f.prevY = f.y;
+  if (useOneEuro) {
+    f.x = f.euroX.filter(targetX, tSec);
+    f.y = f.euroY.filter(targetY, tSec);
+    f.z = f.euroZ.filter(lm.z, tSec);
+  } else {
+    f.x = ema(f.x, targetX, EMA_ALPHA_POS);
+    f.y = ema(f.y, targetY, EMA_ALPHA_POS);
+    f.z = ema(f.z, lm.z, EMA_ALPHA_POS);
+  }
 }
 
 function dist3(a, b) {
@@ -434,6 +481,7 @@ function loop(nowMs) {
     const rawOpen = computeHandOpenness(detectedLms);
     smoothedOpenness = ema(smoothedOpenness, rawOpen, EMA_ALPHA_OPEN);
     const st = classifyState(smoothedOpenness);
+    const tSec = performance.now() / 1000;
 
     opennessVal.textContent = smoothedOpenness.toFixed(2);
     opennessBar.style.width = `${Math.round(smoothedOpenness * 100)}%`;
@@ -441,14 +489,7 @@ function loop(nowMs) {
     if (isDrawMode) {
       const indexFinger = fingerState[1];
       const lm = detectedLms[indexFinger.idx];
-      const targetX = 1.0 - lm.x;
-      const targetY = lm.y;
-
-      indexFinger.prevX = indexFinger.x;
-      indexFinger.prevY = indexFinger.y;
-      indexFinger.x = ema(indexFinger.x, targetX, EMA_ALPHA_POS);
-      indexFinger.y = ema(indexFinger.y, targetY, EMA_ALPHA_POS);
-      indexFinger.z = ema(indexFinger.z, lm.z, EMA_ALPHA_POS);
+      updateFingerPosition(indexFinger, lm, tSec);
 
       const px = coverRect.dx + indexFinger.x * coverRect.dw;
       const py = coverRect.dy + indexFinger.y * coverRect.dh;
@@ -507,15 +548,7 @@ function loop(nowMs) {
 
       fingerState.forEach((f, idx) => {
         const lm = detectedLms[f.idx];
-        // Mirror X so movement matches user naturally
-        const targetX = 1.0 - lm.x;
-        const targetY = lm.y;
-
-        f.prevX = f.x;
-        f.prevY = f.y;
-        f.x = ema(f.x, targetX, EMA_ALPHA_POS);
-        f.y = ema(f.y, targetY, EMA_ALPHA_POS);
-        f.z = ema(f.z, lm.z, EMA_ALPHA_POS);
+        updateFingerPosition(f, lm, tSec);
 
         const px = f.x * canvas.width;
         const py = f.y * canvas.height;
@@ -543,6 +576,7 @@ function loop(nowMs) {
     }
   } else {
     prevDrawPoint = null;
+    resetEuroFilters();
     if (isDrawMode) {
       ctx.drawImage(drawCanvas, 0, 0);
     }
@@ -649,5 +683,14 @@ btnClear.addEventListener("click", () => {
   if (visualMode !== "draw") {
     ctx.fillStyle = "#090e17";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key.toLowerCase() === "o") {
+    useOneEuro = !useOneEuro;
+    resetAllPositionFilters();
+    smoothingVal.textContent = useOneEuro ? "One Euro" : "EMA";
   }
 });
