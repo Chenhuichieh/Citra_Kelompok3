@@ -44,6 +44,60 @@ const MODE_LABELS = {
   draw: "Mode: Menggambar (Telunjuk)",
 };
 
+const CAMERA_FILTERS = [
+  { name: "Normal", css: "none" },
+  { name: "Hitam Putih", css: "grayscale(1)" },
+  { name: "Sepia", css: "sepia(1)" },
+  { name: "Dingin", css: "hue-rotate(190deg) saturate(1.25)" },
+  { name: "Hangat", css: "sepia(0.35) saturate(1.25)" },
+];
+
+const SKETCH_GUIDES = {
+  cat: {
+    name: "kucing",
+    regions: [
+      "M190 310 Q300 350 410 310 Q450 350 435 420 Q420 470 300 470 Q180 470 165 420 Q150 350 190 310 Z",
+      "M165 215 L145 85 L252 150 Q300 128 348 150 L455 85 L435 215 Q465 270 430 320 Q390 370 300 370 Q210 370 170 320 Q135 270 165 215 Z",
+      "M210 245 Q235 220 260 245 Q235 270 210 245 Z",
+      "M340 245 Q365 220 390 245 Q365 270 340 245 Z",
+      "M287 285 L300 275 L313 285 L300 296 Z",
+    ],
+    details: "M215 245q20-16 40 0m90 0q20-16 40 0M300 296q-15 20-30 4m30-4q15 20 30 4M192 300l-72-10m74 28-68 13m282-31 72-10m-74 28 68 13M210 356q90 48 180 0M230 385q70 28 140 0M230 398l-30 36m170-36 30 36",
+  },
+  fish: {
+    name: "ikan",
+    regions: [
+      "M125 250 Q205 125 360 145 Q430 155 478 250 Q430 345 360 355 Q205 375 125 250 Z",
+      "M125 250 L53 172 L53 328 Z",
+      "M275 155 Q320 72 375 66 L360 170 Z",
+      "M275 345 Q320 428 375 434 L360 330 Z",
+      "M395 213 Q407 225 395 237 Q383 225 395 213 Z",
+    ],
+    details: "M205 205q40 45 0 90m45-118q42 73 0 146m50-153q42 80 0 160m50-150q42 70 0 140m-43-124q60 65 0 130",
+  },
+  butterfly: {
+    name: "kupu-kupu",
+    regions: [
+      "M286 235 Q235 128 132 95 Q60 72 58 145 Q56 220 190 250 Q105 270 108 345 Q112 418 185 398 Q255 380 286 270 Z",
+      "M314 235 Q365 128 468 95 Q540 72 542 145 Q544 220 410 250 Q495 270 492 345 Q488 418 415 398 Q345 380 314 270 Z",
+      "M286 275 Q235 345 185 398 Q230 430 286 365 Z",
+      "M314 275 Q365 345 415 398 Q370 430 314 365 Z",
+      "M288 195 Q300 175 312 195 L312 335 Q300 355 288 335 Z",
+    ],
+    details: "M292 190q-45-65-78-62m94 62q45-65 78-62M210 190q32 38 60 49m120-49q-32 38-60 49m-120 36q35 28 60 30m120-30q-35 28-60 30m-105 15q32 34 58 36m62-36q-32 34-58 36",
+  },
+};
+
+const SKETCH_PATHS = Object.fromEntries(
+  Object.entries(SKETCH_GUIDES).map(([key, guide]) => [
+    key,
+    {
+      regions: guide.regions.map((path) => new Path2D(path)),
+      details: new Path2D(guide.details),
+    },
+  ])
+);
+
 // Pentatonic frequencies (C4, D4, E4, G4, A4, C5, D5, E5) — always harmonious
 const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
 
@@ -66,11 +120,20 @@ const drawCtx = drawCanvas.getContext("2d");
 
 const btnStart = document.getElementById("btnStart");
 const btnMode = document.getElementById("btnMode");
+const btnCameraFilter = document.getElementById("btnCameraFilter");
 const btnAudio = document.getElementById("btnAudio");
 const btnDebug = document.getElementById("btnDebug");
 const btnClear = document.getElementById("btnClear");
+const btnSave = document.getElementById("btnSave");
 const drawToolbar = document.getElementById("drawToolbar");
+const sketchSelect = document.getElementById("sketchSelect");
+const btnFillMode = document.getElementById("btnFillMode");
 const colorSwatches = document.getElementById("colorSwatches");
+const brushSizeInput = document.getElementById("brushSize");
+const brushSizeValue = document.getElementById("brushSizeValue");
+const btnDrawingBackground = document.getElementById("btnDrawingBackground");
+const btnUndo = document.getElementById("btnUndo");
+const btnEraser = document.getElementById("btnEraser");
 
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
@@ -83,10 +146,21 @@ const opennessVal = document.getElementById("opennessVal");
 let handLandmarker = null;
 let isRunning = false;
 let visualMode = "fluid"; // "fluid" | "nature" | "draw"
+let cameraFilterIndex = 0;
 let audioEnabled = true;
 let debugVisible = false;
 let activeDrawColor = DRAW_COLORS[0].rgb;
+let brushSize = Number(brushSizeInput.value);
+let useWhiteDrawingBackground = true;
+let isErasing = false;
+let isFillMode = false;
+let wasPinching = false;
 let prevDrawPoint = null;
+let drawHistory = [];
+let currentDrawStroke = null;
+const sketchFills = Object.fromEntries(
+  Object.entries(SKETCH_GUIDES).map(([key, guide]) => [key, Array(guide.regions.length).fill(null)])
+);
 
 let smoothedOpenness = 0.5;
 let globalBrightness = 1.0;
@@ -169,6 +243,10 @@ function resizeCanvas() {
   canvas.height = window.innerHeight;
   drawCanvas.width = window.innerWidth;
   drawCanvas.height = window.innerHeight;
+  drawHistory = [];
+  currentDrawStroke = null;
+  prevDrawPoint = null;
+  updateUndoButton();
   debugCanvas.width = 320;
   debugCanvas.height = 180;
 }
@@ -184,7 +262,12 @@ function initColorSwatches() {
     btn.title = c.name;
     btn.style.background = `rgb(${c.rgb})`;
     btn.addEventListener("click", () => {
+      finishDrawStroke();
       activeDrawColor = c.rgb;
+      isErasing = false;
+      prevDrawPoint = null;
+      btnEraser.classList.remove("active");
+      btnEraser.setAttribute("aria-pressed", "false");
       colorSwatches.querySelectorAll(".swatch").forEach((el) => el.classList.remove("active"));
       btn.classList.add("active");
     });
@@ -192,6 +275,159 @@ function initColorSwatches() {
   });
 }
 initColorSwatches();
+
+function updateUndoButton() {
+  btnUndo.disabled = drawHistory.length === 0;
+}
+
+function finishDrawStroke() {
+  currentDrawStroke = null;
+}
+
+function renderDrawSegment(stroke, segment) {
+  drawCtx.save();
+  drawCtx.globalCompositeOperation = stroke.isErasing ? "destination-out" : "source-over";
+  drawCtx.strokeStyle = stroke.isErasing ? "rgba(0, 0, 0, 1)" : `rgb(${stroke.color})`;
+  drawCtx.lineWidth = segment.width;
+  drawCtx.lineCap = "round";
+  drawCtx.lineJoin = "round";
+  drawCtx.shadowColor = stroke.isErasing ? "transparent" : `rgba(${stroke.color}, 0.7)`;
+  drawCtx.shadowBlur = stroke.isErasing ? 0 : 10;
+  drawCtx.beginPath();
+  drawCtx.moveTo(segment.from.x, segment.from.y);
+  drawCtx.lineTo(segment.to.x, segment.to.y);
+  drawCtx.stroke();
+  drawCtx.restore();
+}
+
+function redrawDrawHistory() {
+  drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+  for (const stroke of drawHistory) {
+    if (stroke.type === "fill") continue;
+    for (const segment of stroke.segments) {
+      renderDrawSegment(stroke, segment);
+    }
+  }
+}
+
+function undoLastStroke() {
+  if (drawHistory.length === 0) return;
+  currentDrawStroke = null;
+  prevDrawPoint = null;
+  const action = drawHistory.pop();
+  if (action.type === "fill") {
+    sketchFills[action.guideKey][action.regionIndex] = action.previousColor;
+    updateSketchGuide();
+  } else {
+    redrawDrawHistory();
+  }
+  updateUndoButton();
+}
+
+function updateSketchGuide() {
+  const guideKey = sketchSelect.value;
+  const guide = SKETCH_GUIDES[guideKey];
+  if (!guide) {
+    setFillMode(false);
+    btnFillMode.disabled = true;
+    return;
+  }
+
+  btnFillMode.disabled = false;
+}
+
+function setFillMode(enabled) {
+  isFillMode = enabled && sketchSelect.value !== "none";
+  if (isFillMode) {
+    isErasing = false;
+    btnEraser.classList.remove("active");
+    btnEraser.setAttribute("aria-pressed", "false");
+  }
+  finishDrawStroke();
+  prevDrawPoint = null;
+  wasPinching = false;
+  btnFillMode.textContent = isFillMode ? "Isi Area: ON" : "Isi Area: OFF";
+  btnFillMode.classList.toggle("active", isFillMode);
+  btnFillMode.setAttribute("aria-pressed", String(isFillMode));
+}
+
+function getSketchGuideRect() {
+  const boundsWidth = Math.min(window.innerWidth * 0.52, 560);
+  const boundsHeight = Math.min(window.innerHeight * 0.62, 500);
+  const scale = Math.min(boundsWidth / 600, boundsHeight / 500);
+  const width = 600 * scale;
+  const height = 500 * scale;
+  const scaleX = canvas.width / window.innerWidth;
+  const scaleY = canvas.height / window.innerHeight;
+  return {
+    x: ((window.innerWidth - width) / 2) * scaleX,
+    y: ((window.innerHeight - height) / 2) * scaleY,
+    width: width * scaleX,
+    height: height * scaleY,
+  };
+}
+
+function drawSketchGuide() {
+  const guideKey = sketchSelect.value;
+  const guide = SKETCH_GUIDES[guideKey];
+  if (!guide) return;
+
+  const rect = getSketchGuideRect();
+  ctx.save();
+  ctx.translate(rect.x, rect.y);
+  ctx.scale(rect.width / 600, rect.height / 500);
+  ctx.lineWidth = 8;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const paths = SKETCH_PATHS[guideKey];
+  guide.regions.forEach((_, index) => {
+    const fillColor = sketchFills[guideKey][index];
+    ctx.fillStyle = fillColor ? `rgb(${fillColor})` : "#ffffff";
+    ctx.strokeStyle = "#526174";
+    ctx.fill(paths.regions[index]);
+    ctx.stroke(paths.regions[index]);
+  });
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = "#526174";
+  ctx.stroke(paths.details);
+  ctx.restore();
+}
+
+function fillSketchAt(x, y) {
+  const guideKey = sketchSelect.value;
+  const guide = SKETCH_GUIDES[guideKey];
+  if (!guide || visualMode !== "draw") return;
+
+  const rect = getSketchGuideRect();
+  const localX = ((x - rect.x) / rect.width) * 600;
+  const localY = ((y - rect.y) / rect.height) * 500;
+  let regionIndex = -1;
+  for (let index = guide.regions.length - 1; index >= 0; index--) {
+    if (ctx.isPointInPath(SKETCH_PATHS[guideKey].regions[index], localX, localY)) {
+      regionIndex = index;
+      break;
+    }
+  }
+
+  if (regionIndex < 0) {
+    stateVal.textContent = "ARAHKAN KE AREA GAMBAR";
+    return;
+  }
+
+  const previousColor = sketchFills[guideKey][regionIndex];
+  if (previousColor === activeDrawColor) return;
+  drawHistory.push({ type: "fill", guideKey, regionIndex, previousColor });
+  sketchFills[guideKey][regionIndex] = activeDrawColor;
+  updateSketchGuide();
+  updateUndoButton();
+}
+
+function isPinchGesture(landmarks) {
+  const palmSize = dist3(landmarks[PALM_CENTER_IDX], landmarks[WRIST_IDX]);
+  return palmSize > 1e-5 && dist3(landmarks[4], landmarks[INDEX_TIP_IDX]) < palmSize * 0.45;
+}
+
+updateSketchGuide();
 
 // --- Math & Hand Helpers ---
 function ema(prev, curr, alpha) {
@@ -244,6 +480,11 @@ function getCameraCoverRect() {
 }
 
 function renderFullCamBackground(coverRect) {
+  if (useWhiteDrawingBackground) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
   if (video.readyState < 2 || video.videoWidth <= 0) {
     ctx.fillStyle = "#090e17";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -253,6 +494,7 @@ function renderFullCamBackground(coverRect) {
   ctx.save();
   ctx.translate(canvas.width, 0);
   ctx.scale(-1, 1);
+  ctx.filter = CAMERA_FILTERS[cameraFilterIndex].css;
   // Mirror horizontally to match natural user movement
   ctx.drawImage(video, canvas.width - dx - dw, dy, dw, dh);
   ctx.restore();
@@ -359,6 +601,7 @@ function drawDebugPreview(lms) {
   debugCtx.save();
   debugCtx.translate(dw, 0);
   debugCtx.scale(-1, 1);
+  debugCtx.filter = CAMERA_FILTERS[cameraFilterIndex].css;
   debugCtx.drawImage(video, 0, 0, dw, dh);
   debugCtx.restore();
 
@@ -404,6 +647,7 @@ function loop(nowMs) {
 
   if (isDrawMode) {
     renderFullCamBackground(coverRect);
+    drawSketchGuide();
   } else {
     // Soft trail fade instead of hard clear
     ctx.fillStyle = "rgba(9, 14, 23, 0.12)";
@@ -454,26 +698,47 @@ function loop(nowMs) {
       const py = coverRect.dy + indexFinger.y * coverRect.dh;
       const drawingActive = isIndexExtended(detectedLms);
 
-      stateVal.textContent = drawingActive ? "TELUNJUK (Menggambar)" : "JARI TEKUK (Jeda)";
-
-      if (drawingActive) {
-        if (prevDrawPoint) {
-          drawCtx.save();
-          drawCtx.strokeStyle = `rgb(${activeDrawColor})`;
-          drawCtx.lineWidth = Math.max(4, Math.min(14, 7 - indexFinger.z * 18));
-          drawCtx.lineCap = "round";
-          drawCtx.lineJoin = "round";
-          drawCtx.shadowColor = `rgba(${activeDrawColor}, 0.7)`;
-          drawCtx.shadowBlur = 10;
-          drawCtx.beginPath();
-          drawCtx.moveTo(prevDrawPoint.x, prevDrawPoint.y);
-          drawCtx.lineTo(px, py);
-          drawCtx.stroke();
-          drawCtx.restore();
+      if (isFillMode) {
+        const pinching = isPinchGesture(detectedLms);
+        stateVal.textContent = pinching ? "MENGISI AREA" : "ARAHKAN JARI & CUBIT";
+        if (pinching && !wasPinching) {
+          fillSketchAt(px, py);
         }
-        prevDrawPoint = { x: px, y: py };
-      } else {
+        wasPinching = pinching;
         prevDrawPoint = null;
+        finishDrawStroke();
+      } else {
+        wasPinching = false;
+        stateVal.textContent = drawingActive
+          ? `TELUNJUK (${isErasing ? "Menghapus" : "Menggambar"})`
+          : "JARI TEKUK (Jeda)";
+
+        if (drawingActive) {
+          if (!prevDrawPoint) {
+            currentDrawStroke = {
+              color: activeDrawColor,
+              isErasing,
+              segments: [],
+            };
+          }
+          if (prevDrawPoint) {
+            if (drawHistory[drawHistory.length - 1] !== currentDrawStroke) {
+              drawHistory.push(currentDrawStroke);
+              updateUndoButton();
+            }
+            const segment = {
+              from: prevDrawPoint,
+              to: { x: px, y: py },
+              width: isErasing ? 30 : brushSize,
+            };
+            currentDrawStroke.segments.push(segment);
+            renderDrawSegment(currentDrawStroke, segment);
+          }
+          prevDrawPoint = { x: px, y: py };
+        } else {
+          prevDrawPoint = null;
+          finishDrawStroke();
+        }
       }
 
       // Composite persistent strokes on top of live full cam
@@ -486,8 +751,22 @@ function loop(nowMs) {
       // Fingertip pen cursor on top
       ctx.save();
       ctx.beginPath();
-      ctx.arc(px, py, drawingActive ? 9 : 11, 0, Math.PI * 2);
-      if (drawingActive) {
+      ctx.arc(
+        px,
+        py,
+        isFillMode ? 14 : isErasing ? 18 : drawingActive ? Math.max(5, brushSize / 2) : 11,
+        0,
+        Math.PI * 2
+      );
+      if (isFillMode) {
+        ctx.strokeStyle = `rgba(${activeDrawColor}, 0.95)`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else if (isErasing) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else if (drawingActive) {
         ctx.fillStyle = `rgb(${activeDrawColor})`;
         ctx.shadowColor = `rgba(${activeDrawColor}, 0.9)`;
         ctx.shadowBlur = 14;
@@ -543,6 +822,8 @@ function loop(nowMs) {
     }
   } else {
     prevDrawPoint = null;
+    wasPinching = false;
+    finishDrawStroke();
     if (isDrawMode) {
       ctx.drawImage(drawCanvas, 0, 0);
     }
@@ -564,6 +845,17 @@ async function startApp() {
   statusText.textContent = "Memuat model AI HandLandmarker...";
 
   try {
+    if (window.location.protocol === "file:") {
+      throw new Error(
+        "Jangan buka dengan file://. Jalankan lewat server lokal (misalnya Live Server atau start-web.bat)."
+      );
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error(
+        "Akses kamera memerlukan localhost/HTTPS dan izin kamera browser."
+      );
+    }
+
     sensoryAudio.init();
     sensoryAudio.resume();
 
@@ -607,19 +899,59 @@ async function startApp() {
 
 btnStart.addEventListener("click", startApp);
 
+btnCameraFilter.addEventListener("click", () => {
+  cameraFilterIndex = (cameraFilterIndex + 1) % CAMERA_FILTERS.length;
+  btnCameraFilter.textContent = `Filter Kamera: ${CAMERA_FILTERS[cameraFilterIndex].name}`;
+});
+
+btnEraser.addEventListener("click", () => {
+  setFillMode(false);
+  finishDrawStroke();
+  isErasing = !isErasing;
+  prevDrawPoint = null;
+  btnEraser.classList.toggle("active", isErasing);
+  btnEraser.setAttribute("aria-pressed", String(isErasing));
+});
+
+btnFillMode.addEventListener("click", () => {
+  setFillMode(!isFillMode);
+  if (isRunning) {
+    statusText.textContent = isFillMode
+      ? "Isi Area aktif — pilih warna, arahkan jari, lalu cubit untuk mewarnai"
+      : "Mode Menggambar — telunjuk untuk menggambar, tekuk jari untuk jeda";
+  }
+});
+
+brushSizeInput.addEventListener("input", () => {
+  brushSize = Number(brushSizeInput.value);
+  brushSizeValue.textContent = `${brushSize} px`;
+});
+
+btnDrawingBackground.addEventListener("click", () => {
+  useWhiteDrawingBackground = !useWhiteDrawingBackground;
+  btnDrawingBackground.textContent = useWhiteDrawingBackground ? "Latar: Putih" : "Latar: Kamera";
+  btnDrawingBackground.classList.toggle("active", useWhiteDrawingBackground);
+  btnDrawingBackground.setAttribute("aria-pressed", String(useWhiteDrawingBackground));
+});
+
+sketchSelect.addEventListener("change", updateSketchGuide);
+
+btnUndo.addEventListener("click", undoLastStroke);
+
 btnMode.addEventListener("click", () => {
   const modes = ["fluid", "nature", "draw"];
   const nextIdx = (modes.indexOf(visualMode) + 1) % modes.length;
   visualMode = modes[nextIdx];
   btnMode.textContent = MODE_LABELS[visualMode];
-  prevDrawPoint = null;
+  setFillMode(false);
 
   const isDrawMode = visualMode === "draw";
   drawToolbar.classList.toggle("hidden", !isDrawMode);
+  updateSketchGuide();
   if (isDrawMode) {
     debugCanvas.classList.add("hidden");
     if (isRunning) {
-      statusText.textContent = "Mode Menggambar — Arahkan telunjuk untuk menggambar, tekuk jari untuk jeda";
+      statusText.textContent = "Mode Menggambar — pilih sketsa dan warna; cubit untuk mengisi area";
     }
   } else {
     debugCanvas.classList.toggle("hidden", !debugVisible);
@@ -644,10 +976,39 @@ btnDebug.addEventListener("click", () => {
 
 btnClear.addEventListener("click", () => {
   particles.length = 0;
+  drawHistory = [];
+  currentDrawStroke = null;
   prevDrawPoint = null;
+  wasPinching = false;
   drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+  Object.values(sketchFills).forEach((fills) => fills.fill(null));
+  updateSketchGuide();
+  updateUndoButton();
   if (visualMode !== "draw") {
     ctx.fillStyle = "#090e17";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+});
+
+btnSave.addEventListener("click", () => {
+  try {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        statusText.textContent = "Gagal membuat gambar PNG.";
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      link.href = url;
+      link.download = `sensory-airbrush-${timestamp}.png`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      statusText.textContent = "Gambar PNG berhasil disimpan.";
+    }, "image/png");
+  } catch (error) {
+    console.error("Gagal menyimpan gambar PNG:", error);
+    statusText.textContent = `Gagal menyimpan PNG: ${error.message}`;
   }
 });

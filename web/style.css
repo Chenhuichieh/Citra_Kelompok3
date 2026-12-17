@@ -197,8 +197,10 @@ html, body {
   right: 16px;
   bottom: 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  max-width: calc(100vw - 32px);
   padding: 10px 14px;
   border-radius: 14px;
   background: rgba(13, 20, 33, 0.72);
@@ -216,6 +218,83 @@ html, body {
   display: flex;
   align-items: center;
   gap: 7px;
+}
+
+.sketch-select-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #8fa3bd;
+  font-size: 12px;
+}
+
+.sketch-select-control select {
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  background: #182232;
+  color: #e6eef8;
+  font-size: 12px;
+}
+
+.brush-size-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #8fa3bd;
+  font-size: 12px;
+}
+
+.brush-size-control input {
+  width: 90px;
+  accent-color: #7ee8b5;
+}
+
+.brush-size-control output {
+  min-width: 34px;
+  color: #e6eef8;
+  font-variant-numeric: tabular-nums;
+}
+
+.background-btn,
+.fill-mode-btn,
+.undo-btn,
+.eraser-btn {
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6eef8;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.undo-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.background-btn.active {
+  border-color: #7ee8b5;
+  background: rgba(126, 232, 181, 0.16);
+  color: #b7f5d6;
+}
+
+.fill-mode-btn.active {
+  border-color: #7ee8b5;
+  background: rgba(126, 232, 181, 0.16);
+  color: #b7f5d6;
+}
+
+.fill-mode-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.eraser-btn.active {
+  border-color: #f6d38c;
+  background: rgba(246, 211, 140, 0.2);
+  color: #ffe8b3;
 }
 
 .swatch {

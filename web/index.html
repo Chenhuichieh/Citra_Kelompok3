@@ -30,9 +30,11 @@
       <div class="controls">
         <button id="btnStart" class="btn primary">Mulai Kamera</button>
         <button id="btnMode" class="btn" title="Ganti efek visual">Mode: Fluid Partikel</button>
+        <button id="btnCameraFilter" class="btn" title="Ganti filter warna kamera">Filter Kamera: Normal</button>
         <button id="btnAudio" class="btn" title="Aktif/nonaktifkan suara instrumen">Audio: ON</button>
         <button id="btnDebug" class="btn" title="Tampilkan kamera & landmark AI">Debug AI: OFF</button>
         <button id="btnClear" class="btn" title="Bersihkan kanvas">Bersihkan</button>
+        <button id="btnSave" class="btn" title="Simpan hasil kanvas sebagai PNG">Simpan PNG</button>
       </div>
     </header>
 
@@ -56,9 +58,27 @@
     </aside>
 
     <!-- Brush color picker (visible in Drawing Mode) -->
-    <aside class="draw-toolbar hidden" id="drawToolbar" aria-label="Warna Kuas">
+    <aside class="draw-toolbar hidden" id="drawToolbar" aria-label="Panduan sketsa dan alat gambar">
+      <label class="sketch-select-control" for="sketchSelect">
+        Sketsa
+        <select id="sketchSelect">
+          <option value="cat">Kucing</option>
+          <option value="fish">Ikan</option>
+          <option value="butterfly">Kupu-kupu</option>
+          <option value="none">Tanpa sketsa</option>
+        </select>
+      </label>
+      <button id="btnFillMode" class="fill-mode-btn" type="button" aria-pressed="false" title="Cubit dengan ibu jari dan telunjuk untuk mengisi area">Isi Area: OFF</button>
       <span class="label">Warna Kuas</span>
       <div class="color-swatches" id="colorSwatches"></div>
+      <label class="brush-size-control" for="brushSize">
+        Ukuran
+        <input id="brushSize" type="range" min="4" max="32" value="8" />
+        <output id="brushSizeValue" for="brushSize">8 px</output>
+      </label>
+      <button id="btnDrawingBackground" class="background-btn active" type="button" aria-pressed="true" title="Ganti latar kamera atau putih">Latar: Putih</button>
+      <button id="btnUndo" class="undo-btn" type="button" disabled title="Batalkan aksi terakhir">Undo</button>
+      <button id="btnEraser" class="eraser-btn" type="button" aria-pressed="false" title="Hapus coretan">Penghapus</button>
     </aside>
   </div>
 
